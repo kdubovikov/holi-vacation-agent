@@ -20,8 +20,13 @@ dependencies = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.setuptools.package-data]
+"*" = ["../templates/**/*"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/vacation_agent"]
+include = ["src/**/*.py", "templates/**/*"]
 
 [project.scripts]
 holidu-agent = "vacation_agent.main:main"
+holidu-agent-app = "vacation_agent.app:main"

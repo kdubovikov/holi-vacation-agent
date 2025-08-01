@@ -32,7 +32,6 @@ from langchain_core.globals import set_verbose, set_debug
 from vacation_agent.tools.holidu_tool import search_holidu_properties
 
 
-# --- 1. Define the Structured State for User Preferences ---
 class UserPreferences(BaseModel):
     """A model to hold the user's vacation preferences."""
 
@@ -56,6 +55,7 @@ class UserPreferences(BaseModel):
 def add_user_preferences(
     left: UserPreferences | dict | None, right: UserPreferences | dict | None
 ) -> UserPreferences:
+    """Reducer to merge preference objects together"""
     if left is None:
         return right if isinstance(right, UserPreferences) else UserPreferences(**right)
     if right is None:

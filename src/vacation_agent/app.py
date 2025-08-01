@@ -7,7 +7,7 @@ import os
 import uuid
 import json
 from datetime import datetime
-from src.vacation_agent.react_vacation_agent import ReactVacationAgent
+from vacation_agent.react_vacation_agent import ReactVacationAgent
 from dotenv import load_dotenv
 import markdown
 import html
@@ -26,19 +26,21 @@ def format_message(content):
     # Create a fresh markdown instance for each call to avoid state issues
     import markdown
     from markdown.extensions import attr_list
-    
+
     # Custom extension to add target="_blank" to all links
     class BlankTargetExtension(markdown.Extension):
         def extendMarkdown(self, md):
-            md.treeprocessors.register(BlankTargetTreeProcessor(md), 'blank_target', 0)
-    
+            md.treeprocessors.register(BlankTargetTreeProcessor(md), "blank_target", 0)
+
     class BlankTargetTreeProcessor(markdown.treeprocessors.Treeprocessor):
         def run(self, root):
-            for link in root.iter('a'):
-                link.set('target', '_blank')
-                link.set('rel', 'noopener noreferrer')  # Security best practice
-    
-    fresh_md = markdown.Markdown(extensions=["nl2br", "fenced_code", "tables", BlankTargetExtension()])
+            for link in root.iter("a"):
+                link.set("target", "_blank")
+                link.set("rel", "noopener noreferrer")  # Security best practice
+
+    fresh_md = markdown.Markdown(
+        extensions=["nl2br", "fenced_code", "tables", BlankTargetExtension()]
+    )
     formatted_content = fresh_md.convert(content)
     return formatted_content
 
@@ -127,25 +129,28 @@ def chat():
 def chat_sse(session_id, message):
     """SSE endpoint for streaming chat responses"""
     import urllib.parse
+
     message = urllib.parse.unquote(message)
-    msg_id = request.args.get('msg_id', '')
-    
-    print(f"SSE endpoint called with session_id: {session_id}, message: {message}, msg_id: {msg_id}")
-    
+    msg_id = request.args.get("msg_id", "")
+
+    print(
+        f"SSE endpoint called with session_id: {session_id}, message: {message}, msg_id: {msg_id}"
+    )
+
     # Check if this message was already completed
     if msg_id in completed_messages:
         print(f"Message {msg_id} already completed, returning 410 Gone")
         return Response("Message already completed", status=410)
-    
+
     if session_id not in sessions:
         sessions[session_id] = {
             "thread_id": f"web-session-{uuid.uuid4().hex}",
             "created_at": datetime.now(),
         }
-    
+
     thread_id = sessions[session_id]["thread_id"]
     print(f"Using thread_id: {thread_id}")
-    
+
     def generate_sse():
         try:
             print(f"Starting SSE stream for message: {message}")
@@ -156,26 +161,35 @@ def chat_sse(session_id, message):
                 # SSE format for HTMX: event: message\ndata: <content>\n\n
                 # For SSE, we need to escape only actual newlines in the data field, not in HTML content
                 # Replace actual newlines with space to keep data on one line, but preserve HTML
-                sse_safe_chunk = final_formatted_chunk.replace('\n', ' ').replace('\r', ' ')
+                sse_safe_chunk = final_formatted_chunk.replace("\n", " ").replace(
+                    "\r", " "
+                )
                 yield f"event: message\ndata: {sse_safe_chunk}\n\n"
-            print("SSE stream completed - marking message as completed and closing connection")
+            print(
+                "SSE stream completed - marking message as completed and closing connection"
+            )
             # Mark this message as completed to prevent reconnection
             completed_messages.add(msg_id)
             # Send out-of-band swap to replace the SSE listener with a regular div (no SSE attributes)
-            final_content = final_formatted_chunk.replace('\n', ' ').replace('\r', ' ')
+            final_content = final_formatted_chunk.replace("\n", " ").replace("\r", " ")
             yield f'event: message\ndata: <div class="agent-response" hx-swap-oob="outerHTML:[sse-connect]">{final_content}</div>\n\n'
         except Exception as e:
             app.logger.error(f"SSE Chat error: {e}", exc_info=True)
             yield f"event: message\ndata: Sorry, I encountered an error.\n\n"
             yield f"event: close\ndata: \n\n"
-    
-    return Response(generate_sse(), mimetype='text/event-stream', headers={
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Cache-Control',
-        'X-Accel-Buffering': 'no'  # Disable nginx buffering
-    })
+
+    return Response(
+        generate_sse(),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "Cache-Control",
+            "X-Accel-Buffering": "no",  # Disable nginx buffering
+        },
+    )
+
 
 @app.route("/chat-stream", methods=["POST"])
 def chat_stream():
@@ -199,6 +213,7 @@ def chat_stream():
 
     formatted_user_message = html.escape(user_message)
     import urllib.parse
+
     encoded_message = urllib.parse.quote(user_message)
     # Add a unique message ID to prevent reconnection loops
     message_id = str(uuid.uuid4())
@@ -264,5 +279,9 @@ def new_session():
         """
 
 
-if __name__ == "__main__":
+def main():
     app.run(debug=True, host="0.0.0.0", port=5001)
+
+
+if __name__ == "__main__":
+    main()
