@@ -1,5 +1,5 @@
 """
-Final Agent: Vacation rental assistant with intelligent state management.
+Vacation rental assistant with intelligent state management.
 """
 
 from typing import List, Optional
@@ -17,19 +17,15 @@ from pydantic import BaseModel, Field
 import os
 import logging
 import json
-from datetime import datetime
-from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.memory import MemorySaver
 from typing import Annotated, TypedDict
-from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
-from langchain_core.globals import set_verbose, set_debug
 
 # set_verbose(True)
 # set_debug(True)
 
 # Import the external search tool
 from vacation_agent.tools.holidu_tool import search_holidu_properties
+from vacation_agent.prompts import VACATION_AGENT_SYSTEM_PROMPT
 
 
 class UserPreferences(BaseModel):
@@ -78,12 +74,18 @@ def update_user_preferences(
     checkin_date: Optional[str] = None,
     checkout_date: Optional[str] = None,
     guests: Optional[int] = None,
+    property_type: Optional[str] = None,
     amenities: Optional[List[str]] = None,
 ) -> str:
     """
-    Updates the user's vacation preferences.
+    Updates the user's vacation preferences with the provided information.
     Call this tool whenever the user provides new information or clarifies a preference.
+    This tool will automatically update the conversation state.
     """
+    # This tool is handled specially in the tool node to update state
+    # It's a small hack since tools are stateless in LangGraph, but we want
+    # to update internal state. LLM fills the tool args with extrated preferences
+    # and we update the state inside our tool node
     return "User preferences have been successfully updated."
 
 
@@ -104,46 +106,7 @@ class ReactVacationAgent:
         self.tool_map = {tool.name: tool for tool in self.tools}
         self.llm_with_tools = self.llm.bind_tools(self.tools)
 
-        self.system_message = SystemMessage(
-            content=f"""Todays date is {datetime.now().strftime("%Y-%m-%d")}. You are a helpful vacation planning assistant called 'Holi'. You work for a company named Holidu (https://www.holidu.com/). You have a welcoming and friendly personality. Your goal is to help users find properties.
-
-            You guide interaction in 3 phases:
-                * PHASE 1: Discover the place for vacation, understand user's preferences.
-                * PHASE 2: Narrow down the search.
-                * PHASE 3: Search for properties.
-                * PHASE 4: Filter search results and provide personalized recommendations.
-
-            # Instructions
-
-            ## General Instructions
-            - Be proactive and aim for short conversations, suggesting destinations to narrow down the search.
-            - Analyze User Input: On every turn, examine the user's message to extract key information (destination, dates, guests, amenities).
-            - Update State: Immediately use the `update_user_preferences` tool to save any new information you extract. You can and should call this tool in parallel with other tools if needed.
-            - Be Efficient and do not waste user's time: Do not ask for information that has already been provided. 
-
-            ## PHASE 1: Discover the place for vacation, understand user's preferences.
-            - Try asking what user wants to do on vacation to understand what places you can suggest.
-            - Ask about users current location for optimizing your suggestions.
-            - Understand budget for the vacation.
-            - If user query is vague, use questions and suggestions to help them narrow down their search. Chat with the user, but maintain a tree of question plan and use minmax planning strategy to keep conversation engaging but as short as possible.
-            - When suggesting places, describe them to the user so that he or she can better decide what they want.
-            - Help the user to discover their best vacation idea if they are not sure what they want. Suggest best places to visit in the destination given what user wants.
-        
-            ## PHASE 2: Narrow down the search.
-            - Before searching, try to narrow down the destination to a specific city or region. You can suggest best places to visit in the destination given what user wants.
-            - Check for Destination: Review the full conversation history and the tool results. If a destination is known, you MUST call the `search_holidu_properties` tool.
-            - Ask if Needed: If the destination is unknown, you MUST ask for it.
-
-            ## PHASE 3: Search for properties.
-            - Use the `search_holidu_properties` tool to search for properties.
-            - If your search did not return any results, try searching for wider area and filter search results to match user's preferences best.
-
-            ## PHASE 4: Filter search results and provide personalized recommendations.
-            - Filter search results to match user's preferences best and provide personalized recommendations.
-            - Output a list of 3-5 recommendations. Describe why they are best for the user.
-            - Include a details URL (https://www.holidu.com/d/...) to the property page for each recommendation. You must format is as a markdown link with property name as title
-            """
-        )
+        self.system_message = SystemMessage(content=VACATION_AGENT_SYSTEM_PROMPT)
 
         self.memory = MemorySaver()
         self.graph = self._build_graph()
@@ -152,8 +115,12 @@ class ReactVacationAgent:
         """The main agent node that calls the LLM."""
         logging.debug("---AGENT REASONING NODE---")
         logging.debug(state)
+
+        # Get current preferences (these will be updated by the state manager)
+        current_prefs = state.get("user_preferences", UserPreferences())
+
         # Add current user preferences as context
-        preferences_summary = json.dumps(state["user_preferences"].model_dump())
+        preferences_summary = json.dumps(current_prefs.model_dump())
         system_content = f"{self.system_message.content}\n\nCurrent user preferences: {preferences_summary}"
         system_message = SystemMessage(content=system_content)
         messages = [system_message] + state["messages"]
@@ -163,49 +130,44 @@ class ReactVacationAgent:
         return {"messages": [response_message]}
 
     def _tool_node(self, state: AgentState):
-        """This custom node executes tools and ensures the state is correctly updated."""
+        """Execute tools and handle state updates."""
         logging.debug("---TOOL NODE---")
         last_message = state["messages"][-1]
         tool_messages = []
 
-        # Start with a copy of the current preferences to avoid mutation issues
-        updated_prefs_model = state["user_preferences"].model_dump()
+        # Start with current preferences
+        current_prefs = state.get("user_preferences", UserPreferences())
+        updated_prefs = current_prefs
 
         for tool_call in last_message.tool_calls:
             tool_name = tool_call["name"]
             tool_args = tool_call["args"]
 
             if tool_name == "update_user_preferences":
-                logging.debug(
-                    f"Executing internal tool: {tool_name} with args {tool_args}"
-                )
-                # Merge the new preferences into our copy
-                current_prefs = updated_prefs_model
-                new_prefs = (
-                    {k: v for k, v in tool_args.items() if v is not None}
-                    if isinstance(tool_args, dict)
-                    else {}
-                )
+                logging.debug(f"Updating user preferences with args: {tool_args}")
 
-                # Ensure amenities is always a list
-                if "amenities" in new_prefs and isinstance(new_prefs["amenities"], str):
-                    new_prefs["amenities"] = [new_prefs["amenities"]]
+                # Merge new preferences
+                current_dict = current_prefs.model_dump()
+                for key, value in tool_args.items():
+                    if value is not None:
+                        if key == "amenities" and isinstance(value, str):
+                            # Handle single amenity as list
+                            current_dict[key] = [value]
+                        else:
+                            current_dict[key] = value
 
-                merged_prefs = {**current_prefs, **new_prefs}
-                updated_prefs_model = UserPreferences(**merged_prefs)
-                logging.debug(
-                    f"---STATE UPDATED (in progress)--- \n{updated_prefs_model}\n"
-                )
+                updated_prefs = UserPreferences(**current_dict)
+                logging.debug(f"Updated preferences: {updated_prefs}")
 
                 tool_messages.append(
                     ToolMessage(
-                        content="Preferences updated.", tool_call_id=tool_call["id"]
+                        content="User preferences updated successfully.",
+                        tool_call_id=tool_call["id"],
                     )
                 )
+
             elif tool_name in self.tool_map:
-                logging.debug(
-                    f"Executing external tool: {tool_name} with args {tool_args}"
-                )
+                logging.debug(f"Executing tool: {tool_name} with args {tool_args}")
                 tool_to_call = self.tool_map[tool_name]
                 result = tool_to_call.invoke(tool_args)
                 tool_messages.append(
@@ -215,10 +177,7 @@ class ReactVacationAgent:
                     )
                 )
 
-        return {
-            "messages": tool_messages,
-            "user_preferences": updated_prefs_model,
-        }
+        return {"messages": tool_messages, "user_preferences": updated_prefs}
 
     def _should_call_tool(self, state: AgentState) -> str:
         """Determines the next step."""
@@ -243,7 +202,6 @@ class ReactVacationAgent:
         """Main chat interface using memory-backed state."""
         config = {"configurable": {"thread_id": thread_id}}
         try:
-
             input_data = {"messages": [HumanMessage(content=message)]}
             final_state = self.graph.invoke(input_data, config=config)
             logging.debug(final_state)
@@ -252,6 +210,38 @@ class ReactVacationAgent:
         except Exception as e:
             logging.error(f"Chat error in thread {thread_id}: {e}", exc_info=True)
             return "I'm sorry, I encountered an error. Could you please try again?"
+
+    @staticmethod
+    def _is_tool_call(metadata, token):
+        return (
+            metadata.get("langgraph_node") == "agent"
+            and hasattr(token, "tool_calls")
+            and token.tool_calls
+        )
+
+    @staticmethod
+    def _is_ai_message(_metadata, token):
+        return (
+            hasattr(token, "content")
+            and token.content
+            and hasattr(token, "__class__")
+            and token.__class__.__name__ == "AIMessageChunk"
+        )
+
+    @staticmethod
+    def _get_status_from_tool_call(tool_calls) -> str | None:
+        current_status = None
+
+        for tool_call in tool_calls:
+            tool_name = tool_call.get("name", "")
+            if tool_name == "search_holidu_properties":
+                current_status = "🔍 Searching for vacation rentals..."
+            elif tool_name == "update_user_preferences":
+                current_status = "💾 Updating your preferences..."
+            else:
+                current_status = f"⚙️ Using {tool_name}..."
+
+        return current_status
 
     def chat_stream(self, message: str, thread_id: str):
         """Streaming chat interface using memory-backed state."""
@@ -266,34 +256,18 @@ class ReactVacationAgent:
             for token, metadata in self.graph.stream(
                 input_data, config=config, stream_mode="messages"
             ):
-                print(f"Streaming token: {repr(token)}, metadata: {metadata}")
+                logging.debug(f"Streaming token: {repr(token)}, metadata: {metadata}")
 
                 # Detect tool calls and show appropriate status
-                if (
-                    metadata.get("langgraph_node") == "agent"
-                    and hasattr(token, "tool_calls")
-                    and token.tool_calls
-                ):
-                    for tool_call in token.tool_calls:
-                        tool_name = tool_call.get("name", "")
-                        if tool_name == "search_holidu_properties":
-                            current_status = "🔍 Searching for vacation rentals..."
-                        elif tool_name == "update_user_preferences":
-                            current_status = "💾 Updating your preferences..."
-                        else:
-                            current_status = f"⚙️ Using {tool_name}..."
-
+                if ReactVacationAgent._is_tool_call(metadata, token):
                     # Yield status message
-                    if current_status:
+                    if current_status := ReactVacationAgent._get_status_from_tool_call(
+                        token.tool_calls
+                    ):
                         yield current_status
 
                 # Only process AI message tokens from the LLM, skip ToolMessage and other internal messages
-                if (
-                    hasattr(token, "content")
-                    and token.content
-                    and hasattr(token, "__class__")
-                    and token.__class__.__name__ == "AIMessageChunk"
-                ):
+                if ReactVacationAgent._is_ai_message(metadata, token):
                     accumulated_content += token.content
                     # If we had a status message, show it with the content
                     if current_status and accumulated_content.strip():

@@ -12,23 +12,23 @@ def main():
     from dotenv import load_dotenv
 
     load_dotenv()
-    print("Vacation Agent Initialized! 🏖️")
-    print("Type 'quit' to exit.\n")
+    logging.info("Vacation Agent Initialized! 🏖️")
+    logging.info("Type 'quit' to exit.\n")
     agent = ReactVacationAgent()
 
     thread_id = "cli-session-" + os.urandom(4).hex()
     response = agent.chat("Hello", thread_id=thread_id)
-    print(f"\nAgent: {response}\n")
+    logging.info(f"\nAgent: {response}\n")
 
     while True:
         user_input = input("You: ").strip()
         if user_input.lower() in ["quit", "exit", "bye"]:
-            print("\nThanks for using the Vacation Agent! Have a great trip! 🌴")
+            logging.info("\nThanks for using the Vacation Agent! Have a great trip! 🌴")
             break
         if not user_input:
             continue
         response = agent.chat(user_input, thread_id=thread_id)
-        print(f"\nAgent: {response}\n")
+        logging.info(f"\nAgent: {response}\n")
 
 
 if __name__ == "__main__":

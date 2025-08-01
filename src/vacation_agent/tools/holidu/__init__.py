@@ -6,7 +6,7 @@ from .parser import HoliduParser
 
 __all__ = [
     "Property",
-    "SearchResult", 
+    "SearchResult",
     "SearchParams",
     "HoliduSelectors",
     "HoliduParser",

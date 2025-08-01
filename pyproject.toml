@@ -27,6 +27,11 @@ build-backend = "hatchling.build"
 packages = ["src/vacation_agent"]
 include = ["src/**/*.py", "templates/**/*"]
 
+[dependency-groups]
+dev = [
+    "ruff>=0.12.7",
+]
+
 [project.scripts]
 holidu-agent = "vacation_agent.main:main"
 holidu-agent-app = "vacation_agent.app:main"

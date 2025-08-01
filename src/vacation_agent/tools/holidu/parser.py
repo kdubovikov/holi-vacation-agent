@@ -1,8 +1,8 @@
 """Playwright-based parser for Holidu website automation."""
 
 import asyncio
-import re
-from typing import List, Optional, Dict, Any
+import logging
+from typing import List, Optional
 from playwright.async_api import async_playwright, Browser, Page, TimeoutError
 
 from .models import Property, SearchResult, SearchParams
@@ -73,9 +73,9 @@ class HoliduParser:
         # Handle cookie banner first
         try:
             await self.page.click(self.selectors.COOKIE_ACCEPT, timeout=5000)
-            print("DEBUG: Accepted cookies")
+            logging.debug("Accepted cookies")
         except TimeoutError:
-            print("DEBUG: No cookie banner found")
+            logging.debug("No cookie banner found")
 
         # Wait for the search form to be visible
         await self.page.wait_for_selector(
@@ -94,20 +94,20 @@ class HoliduParser:
         try:
             # Construct search URL directly - much more reliable!
             search_url = self._build_search_url(params)
-            print(f"DEBUG: Navigating directly to search URL: {search_url}")
+            logging.debug(f"Navigating directly to search URL: {search_url}")
 
             await self.start()
             await self.page.goto(search_url, wait_until="domcontentloaded")
             await self._debug_screenshot("01_search_results_page")
 
             # Wait for search results to load
-            print("DEBUG: Waiting for search results to load...")
+            logging.debug("Waiting for search results to load...")
             await asyncio.sleep(7)
             await self._debug_screenshot("02_results_loaded")
 
             # Parse properties
             properties = await self._parse_properties()
-            print(f"DEBUG: Found {len(properties)} properties")
+            logging.debug(f"Found {len(properties)} properties")
 
             return SearchResult(
                 properties=properties,
@@ -117,7 +117,7 @@ class HoliduParser:
             )
 
         except Exception as e:
-            print(f"DEBUG: Error occurred: {e}")
+            logging.debug(f"Error occurred: {e}")
             await self._debug_screenshot("error_state")
             return SearchResult(
                 properties=[],
@@ -161,7 +161,7 @@ class HoliduParser:
 
     async def _set_dates(self, checkin: str, checkout: str) -> None:
         """Set check-in and check-out dates based on recorder test."""
-        print(f"DEBUG: Setting dates - checkin: {checkin}, checkout: {checkout}")
+        logging.debug(f"Setting dates - checkin: {checkin}, checkout: {checkout}")
 
         # Based on your recorded test, dates are selected by button text like '10/08/', '23/08/'
         # For August 2025: format like '10/08/' for day 10
@@ -171,27 +171,27 @@ class HoliduParser:
             checkin_button_text = f"{checkin}/08/"
             checkout_button_text = f"{checkout}/08/"
 
-            print(f"DEBUG: Looking for checkin button with text: {checkin_button_text}")
+            logging.debug(f"Looking for checkin button with text: {checkin_button_text}")
             await self.page.get_by_role("button", name=checkin_button_text).click(
                 timeout=5000
             )
-            print("DEBUG: Clicked check-in date")
+            logging.debug("Clicked check-in date")
 
-            print(
-                f"DEBUG: Looking for checkout button with text: {checkout_button_text}"
+            logging.debug(
+                f"Looking for checkout button with text: {checkout_button_text}"
             )
             await self.page.get_by_role("button", name=checkout_button_text).click(
                 timeout=5000
             )
-            print("DEBUG: Clicked check-out date")
+            logging.debug("Clicked check-out date")
 
             # Click Apply button to confirm date selection and trigger guest popup
             await asyncio.sleep(0.5)
             await self.page.click("button:has-text('Apply')", timeout=5000)
-            print("DEBUG: Clicked Apply button for dates")
+            logging.debug("Clicked Apply button for dates")
 
         except Exception as e:
-            print(f"DEBUG: Date selection failed: {e}")
+            logging.debug(f"Date selection failed: {e}")
             # Try alternative approach - look for any date buttons
             try:
                 # Just click any available dates for now using role
@@ -206,19 +206,19 @@ class HoliduParser:
                     await date_buttons[0].click()
                     await asyncio.sleep(0.5)
                     await date_buttons[1].click()
-                    print("DEBUG: Used fallback date selection")
+                    logging.debug("Used fallback date selection")
                 else:
-                    print("DEBUG: Not enough date buttons found")
+                    logging.debug("Not enough date buttons found")
             except Exception:
-                print("DEBUG: All date selection methods failed")
+                logging.debug("All date selection methods failed")
 
     async def _set_guests(self, guests: int) -> None:
         """Set number of guests based on recorded test."""
-        print(f"DEBUG: Setting guests to {guests}")
+        logging.debug(f"Setting guests to {guests}")
 
         try:
             # Based on new recording - guest controls are directly available after Apply
-            print("DEBUG: Looking for guest increase buttons...")
+            logging.debug("Looking for guest increase buttons...")
             await self._debug_screenshot("guest_controls_available")
 
             # First, let's inspect what's actually on the page
@@ -231,8 +231,8 @@ class HoliduParser:
             # Increase adults if needed with proper delays
             for i in range(adults_to_add):
                 try:
-                    print(
-                        f"DEBUG: Attempting to increase adults ({i+1}/{adults_to_add})"
+                    logging.debug(
+                        f"Attempting to increase adults ({i + 1}/{adults_to_add})"
                     )
 
                     # Check if button exists and is visible
@@ -240,40 +240,40 @@ class HoliduParser:
                         "button", name="Increase number of adults"
                     )
                     is_visible = await button.is_visible(timeout=2000)
-                    print(f"DEBUG: Increase adults button visible: {is_visible}")
+                    logging.debug(f"Increase adults button visible: {is_visible}")
 
                     if is_visible:
                         await button.click(timeout=5000)
-                        print(
-                            f"DEBUG: Successfully clicked increase adults button ({i+1}/{adults_to_add})"
+                        logging.debug(
+                            f"Successfully clicked increase adults button ({i + 1}/{adults_to_add})"
                         )
                         await asyncio.sleep(0.5)
-                        await self._debug_screenshot(f"after_increase_adults_{i+1}")
-                        await self._log_page_state(f"After increase adults {i+1}")
+                        await self._debug_screenshot(f"after_increase_adults_{i + 1}")
+                        await self._log_page_state(f"After increase adults {i + 1}")
                         await asyncio.sleep(1)  # Longer delay between clicks
                     else:
-                        print("DEBUG: Increase adults button not visible")
+                        logging.debug("Increase adults button not visible")
                         break
 
                 except Exception as e:
-                    print(f"DEBUG: Failed to increase adults: {e}")
+                    logging.debug(f"Failed to increase adults: {e}")
                     # Try alternative selector
                     try:
                         plus_buttons = await self.page.query_selector_all(
                             "button:has-text('+')"
                         )
-                        print(f"DEBUG: Found {len(plus_buttons)} + buttons")
+                        logging.debug(f"Found {len(plus_buttons)} + buttons")
                         if plus_buttons:
                             await plus_buttons[0].click()
-                            print(
-                                f"DEBUG: Used fallback + button for adults ({i+1}/{adults_to_add})"
+                            logging.debug(
+                                f"Used fallback + button for adults ({i + 1}/{adults_to_add})"
                             )
                             await asyncio.sleep(1)
                         else:
-                            print("DEBUG: No + buttons found")
+                            logging.debug("No + buttons found")
                             break
                     except Exception as e2:
-                        print(f"DEBUG: Fallback also failed: {e2}")
+                        logging.debug(f"Fallback also failed: {e2}")
                         break
 
             # Wait a moment before applying
@@ -284,18 +284,18 @@ class HoliduParser:
                 await self.page.get_by_test_id("ApplyButtonPersonPicker").click(
                     timeout=5000
                 )
-                print("DEBUG: Applied person picker selection")
+                logging.debug("Applied person picker selection")
             except Exception as e:
-                print(f"DEBUG: Failed to apply person picker: {e}")
+                logging.debug(f"Failed to apply person picker: {e}")
                 # Try alternative apply button
                 try:
                     await self.page.click("button:has-text('Apply')", timeout=3000)
-                    print("DEBUG: Used fallback Apply button")
-                except:
-                    print("DEBUG: Could not find any Apply button")
+                    logging.debug("Used fallback Apply button")
+                except Exception:
+                    logging.debug("Could not find any Apply button")
 
         except Exception as e:
-            print(f"DEBUG: Guest selection failed: {e}")
+            logging.debug(f"Guest selection failed: {e}")
             # Don't fail the whole search if guest selection fails
             pass
 
@@ -325,37 +325,37 @@ class HoliduParser:
         properties = []
 
         # Look for property cards with the correct selector
-        print(
-            f"DEBUG: Looking for properties with selector: {self.selectors.PROPERTY_CARDS}"
+        logging.debug(
+            f"Looking for properties with selector: {self.selectors.PROPERTY_CARDS}"
         )
         property_elements = await self.page.query_selector_all(
             self.selectors.PROPERTY_CARDS
         )
-        print(f"DEBUG: Found {len(property_elements)} property elements")
+        logging.debug(f"Found {len(property_elements)} property elements")
 
         # If no elements found with specific selector, try broader search
         if len(property_elements) == 0:
-            print(
-                "DEBUG: No properties found with specific selector, trying broader search..."
+            logging.debug(
+                "No properties found with specific selector, trying broader search..."
             )
             property_elements = await self.page.query_selector_all("a[href*='/go/']")
-            print(
-                f"DEBUG: Found {len(property_elements)} properties with broader selector"
+            logging.debug(
+                f"Found {len(property_elements)} properties with broader selector"
             )
 
         for i, element in enumerate(property_elements):
             try:
-                print(f"DEBUG: Processing property {i+1}/{len(property_elements)}")
+                logging.debug(f"Processing property {i + 1}/{len(property_elements)}")
                 property_data = await self._extract_property_data(element)
                 if property_data:
                     properties.append(property_data)
-                    print(
-                        f"DEBUG: Successfully parsed property: {property_data.title[:50]}..."
+                    logging.debug(
+                        f"Successfully parsed property: {property_data.title[:50]}..."
                     )
                 else:
-                    print(f"DEBUG: Failed to extract data from property {i+1}")
+                    logging.debug(f"Failed to extract data from property {i + 1}")
             except Exception as e:
-                print(f"Error parsing property {i+1}: {e}")
+                logging.debug(f"Error parsing property {i + 1}: {e}")
                 continue
 
         return properties
@@ -378,7 +378,7 @@ class HoliduParser:
             location = "Unknown Location"
             for loc_elem in location_elements:
                 text = await loc_elem.text_content()
-                if text and text.strip() and not text.strip() in ["•", ""]:
+                if text and text.strip() and text.strip() not in ["•", ""]:
                     location = text.strip()
                     break
 
@@ -405,15 +405,6 @@ class HoliduParser:
             discount_badge = (
                 await discount_element.text_content() if discount_element else None
             )
-
-            # Extract nights duration for per-night calculation
-            nights_elements = await element.query_selector_all(".text-grey-700")
-            nights_text = None
-            for night_elem in nights_elements:
-                text = await night_elem.text_content()
-                if text and "night" in text.lower():
-                    nights_text = text
-                    break
 
             # Extract rating information
             rating_section = await element.query_selector(
@@ -511,7 +502,7 @@ class HoliduParser:
             )
             for feat_elem in feature_elements:
                 text = await feat_elem.text_content()
-                if text and text.strip() and not text.strip() in ["•", ""]:
+                if text and text.strip() and text.strip() not in ["•", ""]:
                     features.append(text.strip())
 
             # Extract tags (Great for kids, etc.)
@@ -576,7 +567,7 @@ class HoliduParser:
             )
 
         except Exception as e:
-            print(f"Error extracting property data: {e}")
+            logging.debug(f"Error extracting property data: {e}")
             import traceback
 
             traceback.print_exc()
@@ -587,9 +578,9 @@ class HoliduParser:
         if self.debug and self.page:
             try:
                 await self.page.screenshot(path=f"debug_{name}.png")
-                print(f"DEBUG: Screenshot saved as debug_{name}.png")
+                logging.debug(f"Screenshot saved as debug_{name}.png")
             except Exception as e:
-                print(f"DEBUG: Failed to take screenshot: {e}")
+                logging.debug(f"Failed to take screenshot: {e}")
 
     async def _log_page_state(self, context: str) -> None:
         """Log current page state for debugging."""
@@ -597,44 +588,44 @@ class HoliduParser:
             return
 
         try:
-            print(f"DEBUG: === Page State - {context} ===")
+            logging.debug(f"=== Page State - {context} ===")
 
             # Log current URL
             url = self.page.url
-            print(f"DEBUG: Current URL: {url}")
+            logging.debug(f"Current URL: {url}")
 
             # Log visible buttons with text containing 'Increase' or '+'
             increase_buttons = await self.page.query_selector_all(
                 "button:has-text('Increase'), button:has-text('+')"
             )
-            print(f"DEBUG: Found {len(increase_buttons)} increase/+ buttons")
+            logging.debug(f"Found {len(increase_buttons)} increase/+ buttons")
 
             for i, button in enumerate(increase_buttons[:5]):  # Limit to first 5
                 try:
                     text = await button.text_content()
                     is_visible = await button.is_visible()
-                    print(f"DEBUG: Button {i}: '{text}' - visible: {is_visible}")
-                except:
-                    print(f"DEBUG: Button {i}: Could not get details")
+                    logging.debug(f"Button {i}: '{text}' - visible: {is_visible}")
+                except Exception:
+                    logging.debug(f"Button {i}: Could not get details")
 
             # Look for Apply buttons
             apply_buttons = await self.page.query_selector_all(
                 "button:has-text('Apply'), [data-testid*='Apply']"
             )
-            print(f"DEBUG: Found {len(apply_buttons)} Apply buttons")
+            logging.debug(f"Found {len(apply_buttons)} Apply buttons")
 
             for i, button in enumerate(apply_buttons[:3]):
                 try:
                     text = await button.text_content()
                     is_visible = await button.is_visible()
                     testid = await button.get_attribute("data-testid")
-                    print(
-                        f"DEBUG: Apply Button {i}: '{text}' - visible: {is_visible} - testid: {testid}"
+                    logging.debug(
+                        f"Apply Button {i}: '{text}' - visible: {is_visible} - testid: {testid}"
                     )
-                except:
-                    print(f"DEBUG: Apply Button {i}: Could not get details")
+                except Exception:
+                    logging.debug(f"Apply Button {i}: Could not get details")
 
-            print(f"DEBUG: === End Page State ===")
+            logging.debug("=== End Page State ===")
 
         except Exception as e:
-            print(f"DEBUG: Failed to log page state: {e}")
+            logging.debug(f"Failed to log page state: {e}")

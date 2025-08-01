@@ -1,5 +1,6 @@
 """Data models for Holidu properties and search results."""
 
+import logging
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 from datetime import datetime
@@ -156,7 +157,7 @@ class Property(BaseModel):
             return booking_url
 
         except Exception as e:
-            print(f"Error generating booking URL: {e}")
+            logging.debug(f"Error generating booking URL: {e}")
             return None
 
 
