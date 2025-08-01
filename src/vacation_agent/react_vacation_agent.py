@@ -72,7 +72,6 @@ class AgentState(TypedDict, total=False):
     user_preferences: Annotated[UserPreferences, add_user_preferences]
 
 
-# --- 3. Create the Internal Tool for Updating Preferences ---
 @tool
 def update_user_preferences(
     destination: Optional[str] = None,
@@ -94,9 +93,7 @@ class ReactVacationAgent:
     def __init__(self):
         """Initialize the agent."""
         self.llm = ChatOpenAI(
-            #            model="deepseek/deepseek-chat-v3-0324:free",
             model="google/gemini-2.5-flash",
-            # model="google/gemini-2.5-pro",
             openai_api_key=os.getenv("OPENROUTER_API_KEY", "your-api-key"),
             openai_api_base="https://openrouter.ai/api/v1",
             temperature=0.0,
@@ -144,7 +141,7 @@ class ReactVacationAgent:
             ## PHASE 4: Filter search results and provide personalized recommendations.
             - Filter search results to match user's preferences best and provide personalized recommendations.
             - Output a list of 3-5 recommendations. Describe why they are best for the user.
-            - Include a details URL (https://www.holidu.ca/d/...) to the property page for each recommendation.
+            - Include a details URL (https://www.holidu.ca/d/...) to the property page for each recommendation. You must format is as a markdown link with property name as title
             """
         )
 

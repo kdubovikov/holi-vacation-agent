@@ -638,9 +638,3 @@ class HoliduParser:
 
         except Exception as e:
             print(f"DEBUG: Failed to log page state: {e}")
-
-    async def get_property_details(self, property_id: str) -> Optional[Dict[str, Any]]:
-        """Get detailed information about a specific property."""
-        # This would be implemented to navigate to a property detail page
-        # For now, return None as we're focusing on search functionality
-        return None
