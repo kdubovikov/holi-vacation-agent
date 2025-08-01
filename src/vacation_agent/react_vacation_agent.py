@@ -29,10 +29,7 @@ from langchain_core.globals import set_verbose, set_debug
 # set_debug(True)
 
 # Import the external search tool
-from tools.holidu_tool import search_holidu_properties
-
-# Configure logging
-logging.basicConfig(level=logging.INFO)
+from vacation_agent.tools.holidu_tool import search_holidu_properties
 
 
 # --- 1. Define the Structured State for User Preferences ---
@@ -258,31 +255,3 @@ class ReactVacationAgent:
         except Exception as e:
             logging.error(f"Chat error in thread {thread_id}: {e}", exc_info=True)
             return "I'm sorry, I encountered an error. Could you please try again?"
-
-
-def main():
-    """Main function to run the command-line chat interface."""
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    print("State-Aware Vacation Agent Initialized! 🏖️")
-    print("Type 'quit' to exit.\n")
-    agent = ReactVacationAgent()
-
-    thread_id = "cli-session-" + os.urandom(4).hex()
-    response = agent.chat("Hello", thread_id=thread_id)
-    print(f"\nAgent: {response}\n")
-
-    while True:
-        user_input = input("You: ").strip()
-        if user_input.lower() in ["quit", "exit", "bye"]:
-            print("\nThanks for using the Vacation Agent! Have a great trip! 🌴")
-            break
-        if not user_input:
-            continue
-        response = agent.chat(user_input, thread_id=thread_id)
-        print(f"\nAgent: {response}\n")
-
-
-if __name__ == "__main__":
-    main()
