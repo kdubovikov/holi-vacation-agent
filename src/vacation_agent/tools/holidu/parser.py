@@ -154,7 +154,7 @@ class HoliduParser:
             checkout_date = default_checkout.strftime("%Y-%m-%d")
 
         # Build URL
-        base_url = "https://www.holidu.ca/s"
+        base_url = "https://www.holidu.com/s"
         url = f"{base_url}/{quote(destination_formatted)}?checkin={checkin_date}&checkout={checkout_date}&adults={params.guests}&children=0"
 
         return url

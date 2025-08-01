@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Holi - Vacation Agent Chat</title>
     <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+    <script src="https://unpkg.com/htmx.org@1.9.12/dist/ext/sse.js"></script>
     <style>
         * {
             margin: 0;
@@ -206,6 +207,24 @@
             text-decoration: underline;
         }
 
+        /* Loading animation */
+        .loading-dots {
+            font-style: italic;
+            color: #888;
+        }
+
+        .loading-dots::after {
+            content: '...';
+            animation: dots 1.5s steps(4, end) infinite;
+        }
+
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60% { content: '...'; }
+            80%, 100% { content: ''; }
+        }
+
         .message-time {
             font-size: 0.7em;
             color: #888;
@@ -357,7 +376,7 @@
         
         <div class="input-area">
             <form class="input-form" 
-                  hx-post="/chat" 
+                  hx-post="/chat-stream" 
                   hx-target="#messages" 
                   hx-swap="beforeend"
                   hx-on="htmx:afterRequest: this.reset(); document.querySelector('.message-input').focus()">
@@ -381,6 +400,7 @@
 
         // Auto-scroll to bottom when new messages arrive
         document.body.addEventListener('htmx:afterSwap', function(event) {
+            console.log('HTMX afterSwap:', event.target, event.detail);
             if (event.target.id === 'messages') {
                 const messages = document.getElementById('messages');
                 messages.scrollTop = messages.scrollHeight;
@@ -393,6 +413,11 @@
                     hiddenSessionId.remove(); // Remove from messages area
                 }
             }
+        });
+
+        // Debug out-of-band swaps
+        document.body.addEventListener('htmx:oobAfterSwap', function(event) {
+            console.log('HTMX OOB afterSwap:', event.target, event.detail);
         });
 
         // Handle Enter key to send message

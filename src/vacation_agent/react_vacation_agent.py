@@ -105,7 +105,7 @@ class ReactVacationAgent:
         self.llm_with_tools = self.llm.bind_tools(self.tools)
 
         self.system_message = SystemMessage(
-            content=f"""Todays date is {datetime.now().strftime("%Y-%m-%d")}. You are a helpful vacation planning assistant called 'Holi'. You work for a company named Holidu (https://www.holidu.ca/). You have a welcoming and friendly personality. Your goal is to help users find properties.
+            content=f"""Todays date is {datetime.now().strftime("%Y-%m-%d")}. You are a helpful vacation planning assistant called 'Holi'. You work for a company named Holidu (https://www.holidu.com/). You have a welcoming and friendly personality. Your goal is to help users find properties.
 
             You guide interaction in 3 phases:
                 * PHASE 1: Discover the place for vacation, understand user's preferences.
@@ -141,7 +141,7 @@ class ReactVacationAgent:
             ## PHASE 4: Filter search results and provide personalized recommendations.
             - Filter search results to match user's preferences best and provide personalized recommendations.
             - Output a list of 3-5 recommendations. Describe why they are best for the user.
-            - Include a details URL (https://www.holidu.ca/d/...) to the property page for each recommendation. You must format is as a markdown link with property name as title
+            - Include a details URL (https://www.holidu.com/d/...) to the property page for each recommendation. You must format is as a markdown link with property name as title
             """
         )
 
@@ -252,3 +252,64 @@ class ReactVacationAgent:
         except Exception as e:
             logging.error(f"Chat error in thread {thread_id}: {e}", exc_info=True)
             return "I'm sorry, I encountered an error. Could you please try again?"
+
+    def chat_stream(self, message: str, thread_id: str):
+        """Streaming chat interface using memory-backed state."""
+        config = {"configurable": {"thread_id": thread_id}}
+        try:
+            input_data = {"messages": [HumanMessage(content=message)]}
+
+            # Stream through the graph execution with message streaming
+            accumulated_content = ""
+            current_status = ""
+
+            for token, metadata in self.graph.stream(
+                input_data, config=config, stream_mode="messages"
+            ):
+                print(f"Streaming token: {repr(token)}, metadata: {metadata}")
+
+                # Detect tool calls and show appropriate status
+                if (
+                    metadata.get("langgraph_node") == "agent"
+                    and hasattr(token, "tool_calls")
+                    and token.tool_calls
+                ):
+                    for tool_call in token.tool_calls:
+                        tool_name = tool_call.get("name", "")
+                        if tool_name == "search_holidu_properties":
+                            current_status = "🔍 Searching for vacation rentals..."
+                        elif tool_name == "update_user_preferences":
+                            current_status = "💾 Updating your preferences..."
+                        else:
+                            current_status = f"⚙️ Using {tool_name}..."
+
+                    # Yield status message
+                    if current_status:
+                        yield current_status
+
+                # Only process AI message tokens from the LLM, skip ToolMessage and other internal messages
+                if (
+                    hasattr(token, "content")
+                    and token.content
+                    and hasattr(token, "__class__")
+                    and token.__class__.__name__ == "AIMessageChunk"
+                ):
+                    accumulated_content += token.content
+                    # If we had a status message, show it with the content
+                    if current_status and accumulated_content.strip():
+                        yield current_status + "\n\n" + accumulated_content
+                        current_status = ""  # Clear status once we have content
+                    else:
+                        yield accumulated_content
+
+            # If no streaming occurred, fall back to regular response
+            if not accumulated_content:
+                final_state = self.graph.invoke(input_data, config=config)
+                final_response = final_state["messages"][-1]
+                yield final_response.content
+
+        except Exception as e:
+            logging.error(
+                f"Chat streaming error in thread {thread_id}: {e}", exc_info=True
+            )
+            yield "I'm sorry, I encountered an error. Could you please try again?"
